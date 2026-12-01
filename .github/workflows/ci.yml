@@ -119,12 +119,21 @@ jobs:
               rebuild_minor="${released%.*}"
             fi
           fi
+          # The version the image reports in its first log line, web UI and
+          # label. A monthly rebuild of a release carries that release's code,
+          # so it reports the release (with the new revision), not the date.
+          image_version="$version"
+          if [ -z "$image_version" ] && [ -n "$rebuild_minor" ]; then
+            image_version="$released"
+          fi
           echo "Release version: ${version:-none}"
           echo "Rebuilt minor tag: ${rebuild_minor:-none}"
+          echo "Image version: ${image_version:-from tags}"
           {
             echo "version=$version"
             echo "minor=${version%.*}"
             echo "rebuild_minor=$rebuild_minor"
+            echo "image_version=$image_version"
           } >> "$GITHUB_OUTPUT"
 
       # Channels: `latest` and `stable` are always the newest release (moved
@@ -166,7 +175,7 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
-            VERSION=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.version'] }}
+            VERSION=${{ steps.release.outputs.image_version || fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.version'] }}
             VCS_REF=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.revision'] }}
           tags: ${{ env.TEST_IMAGE }}
 
