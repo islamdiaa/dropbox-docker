@@ -1,6 +1,7 @@
 """Keep the image, its documentation and the Unraid template in sync."""
 import os
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -110,6 +111,26 @@ def test_monthly_rebuild_checks_every_image_input():
     assert copied, "no COPY sources found in the Dockerfile"
     assert copied <= checked, f"not checked by the monthly rebuild: {sorted(copied - checked)}"
 
+
+
+def test_monthly_rebuild_reports_the_release_version():
+    # A monthly rebuild that moves `latest` carries the release's code, so
+    # its first log line must say e.g. 1.6.3, not the build date.
+    ci = read(".github/workflows/ci.yml")
+    block = re.search(r'\n(\s*image_version="\$version"\n.*?\n\s*fi)\n', ci, re.DOTALL)
+    assert block, "the image version choice was not found in ci.yml"
+    cases = [
+        ({"version": "1.7.0", "rebuild_minor": "", "released": ""}, "1.7.0"),
+        ({"version": "", "rebuild_minor": "1.6", "released": "1.6.3"}, "1.6.3"),
+        ({"version": "", "rebuild_minor": "", "released": "1.6.3"}, ""),
+    ]
+    for env, expected in cases:
+        script = "\n".join(f"{k}={v!r}" for k, v in env.items())
+        script += "\n" + block.group(1) + '\nprintf %s "$image_version"'
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+        assert out.stdout == expected, f"{env}: got {out.stdout!r}, expected {expected!r}"
+    build_arg = re.search(r"^\s*VERSION=\$\{\{ (.+?) \}\}$", ci, re.MULTILINE)
+    assert build_arg and build_arg.group(1).startswith("steps.release.outputs.image_version ||")
 
 def test_exposed_ports_documented():
     for port in re.findall(r"^EXPOSE (\d+)", read("Dockerfile"), re.MULTILINE):
